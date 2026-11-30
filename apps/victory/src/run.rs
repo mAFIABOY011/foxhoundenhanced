@@ -124,13 +124,22 @@ pub fn run(
     // is loaded before anything of the title or the host GPU, and fails soft;
     // only if it offers one of them does the title render through its
     // FidelityFX path, which DLSS takes over (`native_1440p::prepare_upscaler`).
+    if let Some(mfg_dll) = std::env::var_os("VICTORY_MFG_UNLOCKER_DLL").filter(|v| !v.is_empty()) {
+        if let Err(error) = victory_hle::streamline::load_mod("MFG Unlocker", std::path::Path::new(&mfg_dll)) {
+            eprintln!("warning: MFG Unlocker mod failed to load ({}): {error}", mfg_dll.to_string_lossy());
+        }
+    }
     let asked = victory_hle::streamline::Asked::from_env().map_err(anyhow::Error::msg)?;
     let available = victory_hle::streamline::init(&asked);
+    let pc_fsr = victory_hle::streamline::pc_fsr_asked()
+        && !available.dlss
+        && victory_hle::modules::fidelityfx::init_pc(&asked.fidelityfx_dir);
+    victory_hle::streamline::host_upscaler(pc_fsr);
     // `VICTORY_FSR_PATH=1`: the title's FidelityFX path at VICTORY_DLSS_MODE's
     // scale with its own FidelityFX upscaling (no Streamline): DLSS's
     // comparison, and on Series X what that path alone looks like.
     let fsr_path = std::env::var_os("VICTORY_FSR_PATH").is_some_and(|v| v == "1");
-    let upscaler = (available.dlss || available.framegen || fsr_path).then_some(asked.mode);
+    let upscaler = (available.dlss || pc_fsr || available.framegen || available.fsr_framegen || fsr_path).then_some(asked.mode);
     if fsr_path && !asked.any() {
         println!("upscaling      the title's own FidelityFX at the {} scale (VICTORY_FSR_PATH=1)", asked.mode.name());
     }

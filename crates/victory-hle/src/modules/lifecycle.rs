@@ -333,6 +333,7 @@ fn tell_launcher(wparam: WPARAM, lparam: LPARAM) -> bool {
     use std::io::Write;
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let key = match wparam {
+        0x70 if std::env::var_os("VICTORY_IN_GAME_MENU").is_some_and(|v| v == "1") => return false,
         0x70 => "F1",
         0x71 => "F2",
         _ => return false,
@@ -427,10 +428,17 @@ extern "system" fn window_proc(
             let front = unsafe { wm::GetForegroundWindow() } == hwnd;
             keep_cursor(hwnd, front);
         }
-        // No cursor over the picture while the mouse turns the camera.
+        // No cursor over the picture while the mouse turns the camera (except when in-game F1 menu is open).
         wm::WM_SETCURSOR if lparam & 0xFFFF == wm::HTCLIENT as isize && crate::modules::gameinput::controls().mouse => {
+            let menu = victory_gpu::SETTINGS_MENU_OPEN.load(std::sync::atomic::Ordering::Relaxed);
             // SAFETY: a plain call.
-            unsafe { wm::SetCursor(std::ptr::null_mut()) };
+            unsafe {
+                wm::SetCursor(if menu {
+                    wm::LoadCursorW(std::ptr::null_mut(), wm::IDC_ARROW)
+                } else {
+                    std::ptr::null_mut()
+                })
+            };
             return 1;
         }
         _ => {}

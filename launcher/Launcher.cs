@@ -455,14 +455,23 @@ namespace Foxhound
                     new string[] { "Off (the title's own upscaling)", "DLAA (scene at full size)", "Quality (scene at 67%)", "Balanced (scene at 58%)", "Performance (scene at 50%)" },
                     "NVIDIA RTX cards, both profiles (on Series S it takes the place of the title's own upscaling to 1080p). Needs the folder of NVIDIA's Streamline SDK (set above; NVIDIA's licence does not let it be shipped here). A smaller scene is less work for the card; where the processor is the limit it changes nothing."),
                 new Opt("framegen", "Frame Generation", false, "0",
-                    card.Rtx50 ? new string[] { "0", "1", "3", "4", "fsr", "lossless" } : new string[] { "0", "1", "fsr", "lossless" },
-                    card.Rtx50
-                        ? new string[] { "Off", "2x (needs DLSS)", "3x (Multi Frame Generation, untested)", "4x (Multi Frame Generation, untested)", "AMD FSR 3, 2x", "Lossless Scaling (start it yourself)" }
-                        : new string[] { "Off", "On (RTX 40 or later, needs DLSS)", "AMD FSR 3, 2x", "Lossless Scaling (start it yourself)" },
-                    "DLSS Frame Generation: frames between the title's are made by the card (smoother, not more responsive; best from 30 fps up). Needs DLSS on, hardware-accelerated GPU scheduling in Windows, and full screen (in a window it shows no extra frames). 3x and 4x (RTX 50 only) are DLSS Multi Frame Generation, not tested here. " +
-                    "AMD FSR 3: frames between the title's made in the game from its depth and motion vectors, with the picture without the interface (any card; on the Series X profile it needs DLSS upscaling, and choosing it sets DLSS to Balanced). Needs AMD's FidelityFX files (amd_fidelityfx_loader_dx12.dll and amd_fidelityfx_framegeneration_dx12.dll from AMD's FidelityFX SDK, MIT licence) in a fidelityfx folder beside victory.exe. On the development PC: about 27 rendered and 54 shown a second, smoother, but with artefacts where frames differ most at this base rate (rain, hard edges such as binocular and letterbox borders, thin details); with DLSS Quality the whole PC froze after a few minutes of busy play, with Balanced not in 14 minutes. " +
-                    "Lossless Scaling: the game is set up for the Lossless Scaling app's frame generation, which you start yourself (LSFG, X2 or Adaptive, then Scale and click the game): borderless full screen, DLSS Frame Generation off, frames shown at the next refresh. It sees the finished picture, so the interface and small bright details can smear, and it shares the card with the game: on the development PC busy scenes fell to 15 rendered and 30 shown a second. This choice sets the game up as in the one session that did not freeze there (a window, DLSS Balanced, 2.5 GB of the card left to the app, our helper threads at normal priority); with DLSS Quality and full screen two sessions froze the whole PC. " +
-                    "Experimental: reports of the title stopping at its first loading with DLSS on: with the 60 fps frame rate (RTX 4090, RTX 5070 Ti), and with 30 fps on a PC whose memory for programs (RAM and page file) was nearly used up (RTX 5070, issue #9)."),
+                    new string[] { "0", "1", "3", "4", "5", "6", "fsr", "fsr4", "lossless" },
+                    new string[] { "Off", "2x (needs DLSS)", "3x (MFG, RTX 50 / Unlocker)", "4x (MFG, RTX 50 / Unlocker)", "5x (MFG, RTX 50 / Unlocker)", "6x (MFG, RTX 50 / Unlocker)", "AMD FSR 3, 2x", "AMD FSR 4 ML (experimental)", "Lossless Scaling (start it yourself)" },
+                    "DLSS Frame Generation: frames between the title's are made by the card (smoother, not more responsive; best from 30 fps up). Needs DLSS on, hardware-accelerated GPU scheduling in Windows, and full screen (in a window it shows no extra frames). 3x-6x are DLSS Multi Frame Generation (RTX 50, or RTX 20/30/40 with MFG Unlocker). " +
+                    "AMD FSR 3 / FSR 4: frames between the title's made in the game from its depth and motion vectors (any card; on the Series X profile it needs DLSS or PC FSR upscaling). Needs AMD's FidelityFX files in a fidelityfx folder beside victory.exe. " +
+                    "Lossless Scaling: borderless window setup for the Lossless Scaling app."),
+                new Opt("mfg_unlocker", "MFG Unlocker", false, "off",
+                    new string[] { "off", "on" },
+                    new string[] { "Off", "On (RTX 20/30 mod)" },
+                    "Third-party mod (MFGUnlocker.dll) enabling DLSS Frame Generation and Multi Frame Generation on RTX 20/30 series cards."),
+                new Opt("pc_fsr", "PC FSR", false, "off",
+                    new string[] { "off", "on" },
+                    new string[] { "Off (use DLSS or title's own)", "On (AMD FidelityFX when DLSS Off)" },
+                    "Uses AMD's PC FidelityFX upscaler DLL (amd_fidelityfx_upscaler_dx12.dll) in place of the title's Xbox upscaler when DLSS is Off."),
+                new Opt("ingame_menu", "F1 Menu", false, "launcher",
+                    new string[] { "launcher", "ingame" },
+                    new string[] { "Launcher window (Foxhound default)", "In-game F1 overlay (VIctory-Neo)" },
+                    "Controls whether F1 opens the Foxhound launcher settings window or the in-game D3D12 F1 menu."),
                 new Opt("display", "Display", false, "fullscreen",
                     new string[] { "fullscreen", "borderless", "windowed" },
                     new string[] { "Fullscreen (borderless, fills the monitor)", "Borderless window", "Window with a title bar (shows fps)" },
@@ -536,10 +545,11 @@ namespace Foxhound
         // Switches that do not change a shader's translation: left out of the stamp that decides
         // whether the shaders are gone through again.
         public static readonly string[] NotOfShaders = {
-            "VICTORY_DLSS", "VICTORY_DLSS_MODE", "VICTORY_FRAMEGEN", "VICTORY_STREAMLINE_DIR", "VICTORY_VRAM_BUDGET_MB",
+            "VICTORY_DLSS", "VICTORY_DLSS_MODE", "VICTORY_FRAMEGEN", "VICTORY_FRAMEGEN_X", "VICTORY_STREAMLINE_DIR", "VICTORY_VRAM_BUDGET_MB",
             "VICTORY_FRAME_INTERVAL_MS", "VICTORY_RECORD", "VICTORY_LOG", "VICTORY_GAME_DIR", "VICTORY_LEVELS_ON_DEMAND", "VICTORY_RIPE_BLOCKS",
             "VICTORY_AMBIENT", "VICTORY_AMBIENT_AIR", "VICTORY_AMBIENT_SPECULAR", "VICTORY_DISPLAY", "VICTORY_LAUNCHER_KEYS", "VICTORY_CONTROLS_FILE",
             "VICTORY_PLACED_ORDER", "VICTORY_FRAMEGEN_FRAMES", "VICTORY_DATA_DIR", "VICTORY_GAMERTAG", "VICTORY_TEARING", "VICTORY_FSR_FRAMEGEN", "VICTORY_LEAVE_OUT", "VICTORY_HELPER_PRIORITY", "VICTORY_FG_RECT", "VICTORY_FG_BARS_CLEAR",
+            "VICTORY_MFG_UNLOCKER", "VICTORY_MFG_UNLOCKER_DLL", "VICTORY_PC_FSR", "VICTORY_FSR_MODE", "VICTORY_FIDELITYFX_DIR", "VICTORY_IN_GAME_MENU", "VICTORY_MENU_FILE",
         };
 
         public static bool SeriesS(Store s) { return s.Get("resolution", "1440") == "1080"; }
@@ -553,7 +563,84 @@ namespace Foxhound
         public static string StreamlineDir(Store s)
         {
             string dir = s.Get("streamline_dir", "");
-            return dir.Length > 0 && File.Exists(Path.Combine(dir, "sl.interposer.dll")) ? dir : "";
+            if (dir.Length > 0 && File.Exists(Path.Combine(dir, "sl.interposer.dll"))) return dir;
+            return AutoStreamlineDir();
+        }
+
+        public static string AutoStreamlineDir()
+        {
+            string here = Path.GetDirectoryName(Application.ExecutablePath) ?? "";
+            string local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "victory", "nvidia-sdk", "Streamline", "bin", "x64");
+            string[] candidates = {
+                Environment.GetEnvironmentVariable("VICTORY_STREAMLINE_DIR") ?? "",
+                local,
+                Path.Combine(here, "nvidia-sdk", "Streamline", "bin", "x64"),
+                Path.Combine(here, "..", "nvidia-sdk", "Streamline", "bin", "x64"),
+                Path.Combine(here, "..", "..", "nvidia-sdk", "Streamline", "bin", "x64"),
+                Path.Combine(here, "streamline"),
+                here,
+            };
+            foreach (string raw in candidates)
+            {
+                if (string.IsNullOrEmpty(raw)) continue;
+                try
+                {
+                    string full = Path.GetFullPath(raw);
+                    if (File.Exists(Path.Combine(full, "sl.interposer.dll"))) return full;
+                }
+                catch (Exception) { }
+            }
+            return "";
+        }
+
+        public static string AutoFidelityFxDir(bool upscaler)
+        {
+            string here = Path.GetDirectoryName(Application.ExecutablePath) ?? "";
+            string local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "victory", "amd-fidelityfx");
+            string[] candidates = {
+                Environment.GetEnvironmentVariable("VICTORY_FIDELITYFX_DIR") ?? "",
+                local,
+                Path.Combine(here, "fidelityfx"),
+                Path.Combine(here, "amd-sdk", "FidelityFX", "bin"),
+                Path.Combine(here, "..", "amd-sdk", "FidelityFX", "bin"),
+                Path.Combine(here, "..", "..", "amd-sdk", "FidelityFX", "bin"),
+                here,
+            };
+            foreach (string raw in candidates)
+            {
+                if (string.IsNullOrEmpty(raw)) continue;
+                try
+                {
+                    string full = Path.GetFullPath(raw);
+                    if (File.Exists(Path.Combine(full, "amd_fidelityfx_loader_dx12.dll")) &&
+                        (!upscaler || File.Exists(Path.Combine(full, "amd_fidelityfx_upscaler_dx12.dll"))))
+                        return full;
+                }
+                catch (Exception) { }
+            }
+            return "";
+        }
+
+        public static string AutoMfgUnlockerDll()
+        {
+            string here = Path.GetDirectoryName(Application.ExecutablePath) ?? "";
+            string[] candidates = {
+                Environment.GetEnvironmentVariable("VICTORY_MFG_UNLOCKER_DLL") ?? "",
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "victory", "mfg-unlocker", "MFGUnlocker.dll"),
+                Path.Combine(here, "mfg-unlocker", "MFGUnlocker.dll"),
+                Path.Combine(here, "MFGUnlocker.dll"),
+            };
+            foreach (string raw in candidates)
+            {
+                if (string.IsNullOrEmpty(raw)) continue;
+                try
+                {
+                    string full = Path.GetFullPath(raw);
+                    if (File.Exists(full)) return full;
+                }
+                catch (Exception) { }
+            }
+            return "";
         }
 
         // Where the layer keeps its caches unless told otherwise (victory-core's default).
@@ -578,18 +665,30 @@ namespace Foxhound
             string res = s.Get("resolution", "1440");
             if (res == "1440") env["VICTORY_NATIVE_1440P"] = "1";
             string dlss = s.Get("dlss", "balanced");
+            if (s.Get("mfg_unlocker", "off") == "on")
+            {
+                env["VICTORY_MFG_UNLOCKER"] = "1";
+                string mfgDll = AutoMfgUnlockerDll();
+                if (mfgDll.Length > 0) env["VICTORY_MFG_UNLOCKER_DLL"] = mfgDll;
+            }
             if (dlss != "off" && DlssUsable(s, card))
             {
                 env["VICTORY_DLSS"] = "1";
                 env["VICTORY_DLSS_MODE"] = dlss;
                 env["VICTORY_STREAMLINE_DIR"] = StreamlineDir(s);
                 string fg = s.Get("framegen", "0");
-                if (fg == "1" || fg == "3" || fg == "4")
+                if (fg == "1" || fg == "3" || fg == "4" || fg == "5" || fg == "6")
                 {
                     env["VICTORY_FRAMEGEN"] = "1";
-                    // 3x and 4x: Multi Frame Generation, RTX 50 only (the layer asks no more than the card can).
-                    if (fg != "1" && card.Rtx50) env["VICTORY_FRAMEGEN_FRAMES"] = fg;
+                    if (fg != "1") env["VICTORY_FRAMEGEN_X"] = fg;
                 }
+            }
+            else if (s.Get("pc_fsr", "off") == "on")
+            {
+                env["VICTORY_PC_FSR"] = "1";
+                env["VICTORY_FSR_MODE"] = dlss == "off" ? "quality" : dlss;
+                string ffxDir = AutoFidelityFxDir(true);
+                if (ffxDir.Length > 0) env["VICTORY_FIDELITYFX_DIR"] = ffxDir;
             }
             double limit;
             if (double.TryParse(s.Get("vram", "auto"), out limit)) env["VICTORY_VRAM_BUDGET_MB"] = ((int)(limit * 1024)).ToString();
@@ -605,9 +704,11 @@ namespace Foxhound
             // for 1, 3 and 4), borderless full screen, and frames shown at the next refresh, so its capture of the
             // window gets whole frames.
             // AMD FSR 3 frame generation (the layer checks AMD's signatures; without the files it stays off and says so).
-            if (s.Get("framegen", "0") == "fsr")
+            if (s.Get("framegen", "0") == "fsr" || s.Get("framegen", "0") == "fsr4")
             {
-                env["VICTORY_FSR_FRAMEGEN"] = "1";
+                env["VICTORY_FSR_FRAMEGEN"] = s.Get("framegen", "0") == "fsr4" ? "4" : "1";
+                string ffxDir = AutoFidelityFxDir(s.Get("framegen", "0") == "fsr4");
+                if (ffxDir.Length > 0) env["VICTORY_FIDELITYFX_DIR"] = ffxDir;
                 // Generation kept inside the picture, the letterbox and binocular bars cleared (VIctory-NVIDIA 12e9a1c9).
                 env["VICTORY_FG_RECT"] = "auto";
                 env["VICTORY_FG_BARS_CLEAR"] = "1";
@@ -623,6 +724,7 @@ namespace Foxhound
                 if (!env.ContainsKey("VICTORY_VRAM_BUDGET_MB") && card.Gb > 4) env["VICTORY_VRAM_BUDGET_MB"] = ((int)((card.Gb - 2.5) * 1024)).ToString();
             }
             env["VICTORY_LAUNCHER_KEYS"] = "1";
+            if (s.Get("ingame_menu", "launcher") == "ingame") env["VICTORY_IN_GAME_MENU"] = "1";
             if (!File.Exists(ControlSet.FilePath)) new ControlSet().Save();
             env["VICTORY_CONTROLS_FILE"] = ControlSet.FilePath;
             if (CacheDir(s).Length > 0) env["VICTORY_CACHE_DIR"] = CacheDir(s);
@@ -1491,7 +1593,7 @@ namespace Foxhound
             cacheBox = PathRow("Cache folder", x, y, w, PickCache);
             y += 42;
             if (!store.Has("resolution") && card.Gb > 0 && card.Gb < 11) store.Set("resolution", "1080");
-            if (!store.Has("dlss") && Settings.StreamlineDir(store).Length == 0) FindStreamline();
+            FindStreamline();
             panel = new OptionsPanel(store, card, false, w);
             panel.Location = new Point(x, y);
             y += panel.Height + 4;
@@ -1651,11 +1753,11 @@ namespace Foxhound
 
         void FindStreamline()
         {
-            foreach (string guess in new string[] { Environment.GetEnvironmentVariable("VICTORY_STREAMLINE_DIR"), Path.Combine(here, "streamline") })
+            string found = Settings.StreamlineDir(store);
+            if (found.Length > 0)
             {
-                if (string.IsNullOrEmpty(guess) || !Directory.Exists(guess)) continue;
-                string found = InterposerFolder(guess, 3);
-                if (found != null) { store.Set("streamline_dir", found); return; }
+                if (store.Get("streamline_dir", "") != found) { store.Set("streamline_dir", found); store.Save(); }
+                return;
             }
             if (!store.Has("dlss")) store.Set("dlss", "off");
         }

@@ -2897,6 +2897,7 @@ fn give_list_uploads(uploads: Vec<ListUpload>) {
 /// the upload buffers its GPU commands read, kept until the list is reset.
 #[derive(Default)]
 struct Deferred {
+    framegen_camera: crate::streamline::fsr::camera::Recording,
     /// Destination, source, bytes.
     copies: Vec<Step>,
     uploads: Vec<ID3D12Resource>,
@@ -4657,8 +4658,10 @@ fn late_line(frames: f64) {
 pub(crate) mod aside;
 pub(crate) mod awake;
 mod card_steps;
+mod font;
 #[cfg(feature = "diagnostics")]
 pub(crate) mod indirects;
+mod menu;
 #[cfg(feature = "diagnostics")]
 mod panel;
 mod place;
@@ -6845,8 +6848,11 @@ impl Host {
         // present tags the latest (frame generation).
         for run in runs {
             let id = run.take_upscale();
-            if id != 0 {
-                crate::streamline::submitted(id);
+            if crate::streamline::fsr::ml_active() {
+                let camera = std::mem::take(&mut run.deferred().framegen_camera);
+                crate::streamline::submitted(id, Some(camera));
+            } else if id != 0 {
+                crate::streamline::submitted(id, None);
             }
             let id = run.take_hudless();
             if id != 0 {
@@ -8962,8 +8968,19 @@ impl HostList {
         self.deferred().textures.contains(&key)
     }
 
+    /// Record the velocity-pass camera in this list's command order.
+    pub(crate) fn record_framegen_camera(
+        &self,
+        record: impl FnOnce(&mut crate::streamline::fsr::camera::Recording),
+    ) {
+        record(&mut self.deferred().framegen_camera);
+    }
+
     /// The list recorded upscaling `id` (`crate::streamline`).
     pub(crate) fn mark_upscale(&self, id: u64) {
+        if crate::streamline::fsr::ml_active() {
+            self.record_framegen_camera(|camera| camera.mark_upscale());
+        }
         self.upscale.store(id, Ordering::Relaxed);
     }
 
@@ -10828,6 +10845,7 @@ struct Presenter {
     presents_tearing: bool,
     #[cfg(feature = "diagnostics")]
     panel: panel::Panel,
+    menu: menu::Menu,
 }
 
 /// Whether the swap chain may show a frame at once rather than at the next
@@ -10897,6 +10915,9 @@ struct Meter {
     caption: Option<Vec<u16>>,
 }
 
+/// Last measured FPS in tenths, for the F1 menu's FPS line.
+static METER_FPS_TENTHS: AtomicU32 = AtomicU32::new(0);
+
 impl Meter {
     fn new() -> Self {
         let now = std::time::Instant::now();
@@ -10941,6 +10962,7 @@ impl Meter {
         let drawn = crate::draw::drawn();
         let frames = f64::from(self.frames);
         let fps = frames / elapsed.as_secs_f64();
+        METER_FPS_TENTHS.store((fps * 10.0).round().clamp(0.0, f64::from(u32::MAX)) as u32, Ordering::Relaxed);
         let ms = elapsed.as_secs_f64() * 1000.0 / frames;
         let draws = (drawn - self.drawn) as f64 / frames;
         (self.since, self.frames, self.drawn) = (std::time::Instant::now(), 0, drawn);
@@ -11628,6 +11650,7 @@ impl Host {
             };
             #[cfg(feature = "diagnostics")]
             p.panel.draw(self, copy, &back, (width, height), format);
+            p.menu.draw(self, copy, &back, (width, height), format);
             #[cfg(not(feature = "diagnostics"))]
             let _ = frame;
             if composed {
@@ -11658,6 +11681,7 @@ impl Host {
                 format,
                 (texture, state_u32),
                 composed && overlay.is_some(),
+                false,
             );
             copy.close();
             let flown = match slot {
@@ -11695,6 +11719,7 @@ impl Host {
                         overlay: overlay.filter(|_| composed),
                         size: [width, height],
                     },
+                    false,
                 );
                 let called = crate::streamline::present_called(&presenting);
                 let shown = p.swap_chain.Present(0, if p.presents_tearing { DXGI_PRESENT_ALLOW_TEARING } else { DXGI_PRESENT(0) });
@@ -11706,11 +11731,13 @@ impl Host {
                 }
                 crate::streamline::present_returned(called);
                 crate::streamline::present_ends(presenting);
+                crate::streamline::fsr::presented(&p.swap_chain, frame);
             }
             showing.next("the frame meter");
             #[cfg(feature = "diagnostics")]
             p.panel.frame(p.meter.line_due());
             p.meter.frame(p.hwnd);
+            p.menu.frame();
             showing.end();
             #[cfg(feature = "diagnostics")]
             return Some(probe.is_some_and(|b| crate::capture::black(&b)));
@@ -11761,7 +11788,7 @@ impl Host {
             };
             // FSR 3 frame generation (where DLSS Frame Generation does not
             // run, or in its place): FidelityFX's frame interpolation swap chain.
-            let fsr = crate::streamline::fsr::swap_chain(&factory, &self.queue, hwnd, &desc);
+            let fsr = crate::streamline::fsr::swap_chain(&factory, &self.device, &self.queue, hwnd, &desc);
             if fsr.is_some() {
                 // Alt+Enter would take FidelityFX's swap chain to exclusive full screen (VIctory-NVIDIA a30a8eca).
                 let _ = factory.MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
@@ -11812,6 +11839,7 @@ impl Host {
                 presents_tearing: tearing,
                 #[cfg(feature = "diagnostics")]
                 panel: panel::Panel::new(),
+                menu: menu::Menu::new(),
             })
         }
     }

@@ -78,6 +78,19 @@ impl Mode {
     pub fn render_size(self, output: [u32; 2]) -> [u32; 2] {
         output.map(|v| (v as f32 * self.scale()) as u32)
     }
+
+    /// The mode whose scene for `output` is `size` (within a pixel), if one is.
+    pub fn of_size(size: [u32; 2], output: [u32; 2]) -> Option<Self> {
+        [Mode::Dlaa, Mode::Quality, Mode::Balanced, Mode::Performance, Mode::UltraPerformance]
+            .into_iter()
+            .find(|m| m.render_size(output).iter().zip(size).all(|(a, b)| a.abs_diff(b) <= 1))
+    }
+}
+
+/// The one render size DLSS answered for every mode, if it answered the same for all.
+pub fn one_size_for_all(sizes: &[(u32, Option<[u32; 2]>)]) -> Option<[u32; 2]> {
+    let first = sizes.first()?.1?;
+    (sizes.len() > 1 && sizes.iter().all(|s| s.1 == Some(first))).then_some(first)
 }
 
 /// `VICTORY_DLSS_PRESET`: the DLSS model for every mode (`sl::DLSSPreset`).

@@ -116,7 +116,9 @@ impl Asked {
             framegen,
             mode,
             preset,
-            dir: var("VICTORY_STREAMLINE_DIR").map_or_else(|| PathBuf::from(DEFAULT_DIR), PathBuf::from),
+            dir: var("VICTORY_STREAMLINE_DIR")
+                .filter(|v| !v.trim().is_empty())
+                .map_or_else(default_streamline_dir, PathBuf::from),
             jitter: plan::pair(var("VICTORY_DLSS_JITTER").as_deref()),
             mvec: plan::pair(var("VICTORY_DLSS_MV").as_deref()),
             reactive: var("VICTORY_DLSS_REACTIVE").is_none_or(|v| v.trim() != "0"),
@@ -910,6 +912,49 @@ pub fn enable_host_framegen(dir: &Path) -> bool {
 /// AMD's own upscaler has taken the title's upscaling (`VICTORY_PC_FSR=1`, and it loaded).
 pub fn host_upscaler(on: bool) {
     HOST_UPSCALER.store(on, Relaxed);
+}
+
+/// Searches `%LOCALAPPDATA%\victory\nvidia-sdk\Streamline\bin\x64` and exe/repo-adjacent paths for `sl.interposer.dll`.
+fn default_streamline_dir() -> PathBuf {
+    let mut candidates = Vec::new();
+    if let Some(local) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
+        candidates.push(PathBuf::from(local).join("victory").join("nvidia-sdk").join("Streamline").join("bin").join("x64"));
+    }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(here) = exe.parent()
+    {
+        candidates.push(here.join("nvidia-sdk").join("Streamline").join("bin").join("x64"));
+        candidates.push(here.join("streamline"));
+        candidates.push(here.to_path_buf());
+    }
+    candidates.push(PathBuf::from(DEFAULT_DIR));
+    candidates
+        .into_iter()
+        .find(|d| d.join("sl.interposer.dll").is_file())
+        .unwrap_or_else(|| PathBuf::from(DEFAULT_DIR))
+}
+
+/// Resolves `MFGUnlocker.dll` from `VICTORY_MFG_UNLOCKER_DLL`, `%LOCALAPPDATA%\victory\mfg-unlocker`, or exe-adjacent paths.
+pub fn default_mfg_unlocker_dll() -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os("VICTORY_MFG_UNLOCKER_DLL").filter(|v| !v.is_empty()).map(PathBuf::from)
+        && p.is_file()
+    {
+        return Some(p);
+    }
+    if std::env::var_os("VICTORY_MFG_UNLOCKER").is_none_or(|v| v != "1") {
+        return None;
+    }
+    let mut candidates = Vec::new();
+    if let Some(local) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
+        candidates.push(PathBuf::from(local).join("victory").join("mfg-unlocker").join("MFGUnlocker.dll"));
+    }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(here) = exe.parent()
+    {
+        candidates.push(here.join("mfg-unlocker").join("MFGUnlocker.dll"));
+        candidates.push(here.join("MFGUnlocker.dll"));
+    }
+    candidates.into_iter().find(|p| p.is_file())
 }
 
 /// Whether AMD's own upscaler runs in DLSS's place ([`host_upscaler`]).

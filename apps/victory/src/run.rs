@@ -124,9 +124,9 @@ pub fn run(
     // is loaded before anything of the title or the host GPU, and fails soft;
     // only if it offers one of them does the title render through its
     // FidelityFX path, which DLSS takes over (`native_1440p::prepare_upscaler`).
-    if let Some(mfg_dll) = std::env::var_os("VICTORY_MFG_UNLOCKER_DLL").filter(|v| !v.is_empty()) {
-        if let Err(error) = victory_hle::streamline::load_mod("MFG Unlocker", std::path::Path::new(&mfg_dll)) {
-            eprintln!("warning: MFG Unlocker mod failed to load ({}): {error}", mfg_dll.to_string_lossy());
+    if let Some(mfg_dll) = victory_hle::streamline::default_mfg_unlocker_dll() {
+        if let Err(error) = victory_hle::streamline::load_mod("MFG Unlocker", &mfg_dll) {
+            eprintln!("warning: MFG Unlocker mod failed to load ({}): {error}", mfg_dll.display());
         }
     }
     let asked = victory_hle::streamline::Asked::from_env().map_err(anyhow::Error::msg)?;

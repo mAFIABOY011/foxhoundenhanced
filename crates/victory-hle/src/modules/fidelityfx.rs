@@ -44,10 +44,25 @@ const DISPATCH_UPSCALE: u64 = 0x1_0001;
 
 /// Preflights the signed PC upscaler on the render device before using its path.
 pub fn init_pc(dir: &std::path::Path) -> bool {
-    match pc::init(dir) {
+    const UPSCALER: &str = "amd_fidelityfx_upscaler_dx12.dll";
+    let mut candidates = vec![dir.to_path_buf()];
+    if !dir.join(UPSCALER).is_file() {
+        if let Some(local) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
+            candidates.push(std::path::PathBuf::from(local).join("victory").join("amd-fidelityfx"));
+        }
+        if let Ok(exe) = std::env::current_exe()
+            && let Some(here) = exe.parent()
+        {
+            candidates.push(here.join("fidelityfx"));
+            candidates.push(here.join("amd-sdk").join("FidelityFX").join("bin"));
+        }
+        candidates.push(std::path::PathBuf::from("amd-sdk").join("FidelityFX").join("bin"));
+    }
+    let resolved = candidates.into_iter().find(|d| d.join(UPSCALER).is_file()).unwrap_or_else(|| dir.to_path_buf());
+    match pc::init(&resolved) {
         Ok(()) => true,
         Err(error) => {
-            tracing::warn!(%error, "PC FidelityFX is unavailable; retaining the title renderer");
+            tracing::warn!(%error, folder = %resolved.display(), "PC FidelityFX is unavailable; retaining the title renderer");
             false
         }
     }

@@ -382,15 +382,27 @@ pub(crate) fn ml_active() -> bool {
     ML_ACTIVE.load(Acquire)
 }
 
-/// `VICTORY_FIDELITYFX_DIR`, or a `fidelityfx` folder beside our exe.
+/// `VICTORY_FIDELITYFX_DIR`, `%LOCALAPPDATA%\victory\amd-fidelityfx`, or exe/repo-adjacent folders.
 pub(crate) fn dir_from_env() -> PathBuf {
-    match std::env::var_os("VICTORY_FIDELITYFX_DIR").filter(|v| !v.is_empty()) {
-        Some(dir) => PathBuf::from(dir),
-        None => std::env::current_exe()
-            .ok()
-            .and_then(|exe| exe.parent().map(|d| d.join("fidelityfx")))
-            .unwrap_or_else(|| PathBuf::from("fidelityfx")),
+    if let Some(dir) = std::env::var_os("VICTORY_FIDELITYFX_DIR").filter(|v| !v.is_empty()) {
+        return PathBuf::from(dir);
     }
+    let mut candidates = Vec::new();
+    if let Some(local) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
+        candidates.push(PathBuf::from(local).join("victory").join("amd-fidelityfx"));
+    }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(here) = exe.parent()
+    {
+        candidates.push(here.join("fidelityfx"));
+        candidates.push(here.join("amd-sdk").join("FidelityFX").join("bin"));
+        candidates.push(here.to_path_buf());
+    }
+    candidates.push(PathBuf::from("amd-sdk").join("FidelityFX").join("bin"));
+    candidates
+        .into_iter()
+        .find(|d| d.join(LOADER).is_file())
+        .unwrap_or_else(|| PathBuf::from("fidelityfx"))
 }
 
 /// Loads AMD's DLLs from `dir` (signatures checked first); whether they are in.

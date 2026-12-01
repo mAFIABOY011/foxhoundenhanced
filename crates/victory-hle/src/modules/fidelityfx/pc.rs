@@ -42,6 +42,7 @@ impl Drop for Module {
 
 struct Api {
     _library: Module,
+    _device: windows::Win32::Graphics::Direct3D12::ID3D12Device,
     create: Create,
     destroy: Destroy,
     configure: Call,
@@ -99,6 +100,7 @@ pub(super) fn init(dir: &Path) -> Result<(), String> {
     let api = unsafe {
         Api {
             _library: library,
+            _device: device,
             create: std::mem::transmute::<*const (), Create>(export(c"ffxCreateContext")?),
             destroy: std::mem::transmute::<*const (), Destroy>(export(c"ffxDestroyContext")?),
             configure: std::mem::transmute::<*const (), Call>(export(c"ffxConfigure")?),

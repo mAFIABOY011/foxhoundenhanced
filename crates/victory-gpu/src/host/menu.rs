@@ -279,18 +279,6 @@ fn mark_written(mark: &std::path::Path) -> bool {
     std::fs::write(mark, "this victory.exe was warmed up (its first start, then a restart)\r\n").is_ok()
 }
 
-/// The start's notice lines for the warm-up start ([`warmup_seconds`]).
-pub(crate) fn warmup_notice(seconds: u64) -> Vec<String> {
-    vec![
-        "FIRST START OF THIS VERSION: A ONE-TIME WARM-UP".to_owned(),
-        format!("THE GAME RESTARTS BY ITSELF {seconds} SECONDS AFTER IT"),
-        "LOADS INTO THE GAME (PRESS A AT THE TITLE SCREEN)".to_owned(),
-        "THIS HAPPENS ONCE PER NEW VERSION, AND IS NEEDED:".to_owned(),
-        "WITHOUT IT THE FIRST RUN STAYS AT ABOUT 14 FPS".to_owned(),
-        String::new(),
-    ]
-}
-
 /// Starts `command_line` in a console window of its own, with that console's input and output.
 /// (`std::process::Command` always hands its child this process's standard handles: the restarted
 /// launcher then wrote into the old launcher's pipe and log, not its own window, and kept the old
@@ -336,11 +324,23 @@ fn live(item: &Item) -> bool {
     item.live || (item.var == "VICTORY_MENU_FRAMEGEN" && crate::streamline::framegen_live())
 }
 
+/// Whether the in-game F2 overlay menu is enabled (`VICTORY_IN_GAME_MENU=1`).
+fn in_game_menu_enabled() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_IN_GAME_MENU").is_some_and(|v| v == "1"))
+}
+
 /// Whether the frame-rate line is shown at the top while the menu is closed
-/// (`VICTORY_FPS_LINE=0`: not; the menu changes it).
+/// (`VICTORY_FPS_LINE=1` or `0`; defaults to `in_game_menu_enabled()`).
 fn fps_line_on() -> &'static AtomicBool {
     static ON: OnceLock<AtomicBool> = OnceLock::new();
-    ON.get_or_init(|| AtomicBool::new(std::env::var_os("VICTORY_FPS_LINE").is_none_or(|v| v != "0")))
+    ON.get_or_init(|| {
+        let on = match std::env::var_os("VICTORY_FPS_LINE") {
+            Some(v) => v != "0",
+            None => in_game_menu_enabled(),
+        };
+        AtomicBool::new(on)
+    })
 }
 
 /// That line: the frames rendered a second and, while frame generation shows more, those shown.
@@ -530,8 +530,9 @@ pub(super) struct Menu {
 
 impl Menu {
     pub(super) fn new() -> Menu {
-        // Start the key thread now: F1 must be seen while the menu is closed.
-        let _ = keys();
+        if in_game_menu_enabled() {
+            let _ = keys();
+        }
         // `VICTORY_MENU_OPEN=1`: shown from the start (to look at it in a run nobody presses keys in).
         if std::env::var_os("VICTORY_MENU_OPEN").is_some_and(|v| v == "1") {
             crate::SETTINGS_MENU_OPEN.store(true, Ordering::Relaxed);
@@ -958,7 +959,7 @@ impl Menu {
                 self.changed = true;
                 continue;
             }
-            if vk == VK_F2 && std::env::var_os("VICTORY_LAUNCHER_KEYS").is_some_and(|v| v == "1") && std::env::var_os("VICTORY_IN_GAME_MENU").is_none_or(|v| v != "1") {
+            if vk == VK_F2 && !in_game_menu_enabled() {
                 continue;
             }
             if vk == VK_F2 || (open && vk == VK_ESCAPE) {

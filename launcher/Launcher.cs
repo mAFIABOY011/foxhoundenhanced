@@ -612,8 +612,7 @@ namespace Foxhound
                 try
                 {
                     string full = Path.GetFullPath(raw);
-                    if (File.Exists(Path.Combine(full, "amd_fidelityfx_loader_dx12.dll")) &&
-                        (!upscaler || File.Exists(Path.Combine(full, "amd_fidelityfx_upscaler_dx12.dll"))))
+                    if (HasAllFsrDlls(full, upscaler))
                         return full;
                 }
                 catch (Exception) { }
@@ -725,7 +724,7 @@ namespace Foxhound
             else if (s.Get("pc_fsr", "off") == "on")
             {
                 env["VICTORY_PC_FSR"] = "1";
-                env["VICTORY_FSR_MODE"] = dlss == "off" ? "quality" : dlss;
+                env["VICTORY_DLSS_MODE"] = dlss == "off" ? "quality" : dlss;
                 string ffxDir = AutoFidelityFxDir(true);
                 if (ffxDir.Length > 0) env["VICTORY_FIDELITYFX_DIR"] = ffxDir;
             }
@@ -1584,7 +1583,7 @@ namespace Foxhound
         LoadingForm loading;
         MenuForm menu;
         Process game;          // the running title
-        Process tool;          // a preparing tool
+        volatile Process tool;          // a preparing tool
         volatile bool cancelled;
         StreamWriter log;
         string logPath = "";
@@ -1759,7 +1758,12 @@ namespace Foxhound
             {
                 bool d, f, m;
                 CheckMissingSdks(false, out d, out f, out m);
-                if (d || f || m) status.Text = "Some runtime SDK DLLs are missing for your selected options. Click 'Download SDKs' to fetch them.";
+                if (d || f || m)
+                {
+                    status.Text = Settings.FindScript("get-nvidia-sdks.ps1").Length > 0
+                        ? "Some runtime SDK DLLs are missing for your selected options. Click 'Download SDKs' to fetch them."
+                        : "Some runtime SDK DLLs are missing. Place them in %LOCALAPPDATA%\\victory or choose the Streamline folder.";
+                }
             }
             if (playAtOnce && File.Exists(store.Get("game_exe", ""))) Play();
         }
@@ -2034,8 +2038,10 @@ namespace Foxhound
                 };
                 p.OutputDataReceived += on;
                 p.ErrorDataReceived += on;
+                if (cancelled) return null;
                 p.Start();
                 tool = p;
+                if (cancelled) { EndProcess(p); tool = null; return null; }
                 p.BeginOutputReadLine();
                 p.BeginErrorReadLine();
                 p.WaitForExit();
@@ -2229,7 +2235,19 @@ namespace Foxhound
             try
             {
                 if (p.HasExited) return;
-                p.Kill();
+                try
+                {
+                    using (Process tk = Process.Start(new ProcessStartInfo("taskkill.exe", "/T /F /PID " + p.Id)
+                    {
+                        UseShellExecute = false,
+                        CreateNoWindow = true,
+                    }))
+                    {
+                        if (tk != null) tk.WaitForExit(3000);
+                    }
+                }
+                catch (Exception) { }
+                if (!p.HasExited) p.Kill();
                 p.WaitForExit(5000);
             }
             catch (Exception) { }

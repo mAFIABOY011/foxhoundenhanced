@@ -98,9 +98,11 @@ impl Asked {
         let on = |name: &str| var(name).is_some_and(|v| v.trim() == "1");
         let framegen = on("VICTORY_FRAMEGEN");
         let fsr_framegen = fsr::asked_from_env();
-        let mode = match var("VICTORY_DLSS_MODE") {
+        let mode_var = var("VICTORY_DLSS_MODE")
+            .or_else(|| fsr::pc_asked().then(|| var("VICTORY_FSR_MODE")).flatten());
+        let mode = match mode_var {
             Some(name) => Mode::from_name(&name).ok_or_else(|| {
-                format!("VICTORY_DLSS_MODE={name}: not one of dlaa, quality, balanced, performance, ultraperformance")
+                format!("VICTORY_DLSS_MODE/VICTORY_FSR_MODE={name}: not one of dlaa, quality, balanced, performance, ultraperformance")
             })?,
             // Frame generation alone keeps the scene at the output's size.
             None if (framegen || fsr_framegen) && !on("VICTORY_DLSS") => Mode::Dlaa,
@@ -970,17 +972,6 @@ pub fn serving() -> bool {
 /// the preset and when (for the F3 panel).
 static LAST_UPSCALE: std::sync::Mutex<Option<(u32, [u32; 2], [u32; 2], u32, std::time::Instant)>> = std::sync::Mutex::new(None);
 
-/// What DLSS upscaled in the last two seconds: the mode's name, the scene's
-/// size, the output's and the preset's letter (`None` for the default).
-pub(crate) fn upscaled_lately() -> Option<(&'static str, [u32; 2], [u32; 2], Option<char>)> {
-    let last = *LAST_UPSCALE.lock().unwrap_or_else(|e| e.into_inner());
-    let (mode, render, output, preset, at) = last?;
-    (at.elapsed() < std::time::Duration::from_secs(2)).then(|| {
-        let letter = (preset > 0 && preset <= 26).then(|| char::from(b'A' + (preset - 1) as u8));
-        (plan::sl_mode_name(mode), render, output, letter)
-    })
-}
-
 pub fn upscaling() -> bool {
     PLAN.get().is_some_and(|p| p.dlss)
 }
@@ -1514,13 +1505,12 @@ pub fn bink_movie_closed() {
 /// This is called once at the title's Present, before the present is put in
 /// the async line. The answer travels with the present: the worker, the
 /// composer fallbacks, FSR and DLSS all use the same class for that frame.
+#[cfg(test)]
 pub(crate) fn take_movie_plane(frame: u64) -> bool {
     take_movie_plane_at(frame, crate::host::now_ms())
 }
 
-/// The same decision with the clock passed in, so a test can expire the wall
-/// part without waiting. The caller at the title's Present passes its own
-/// `now_ms`; the async worker uses the result already taken.
+#[cfg(test)]
 fn take_movie_plane_at(frame: u64, now_ms: u64) -> bool {
     let active = (frame <= MOVIE_PLANE_UNTIL_FRAME.load(Acquire)
         || (frame <= BINK_IDLE_UNTIL_FRAME.load(Acquire)
@@ -1534,10 +1524,7 @@ fn take_movie_plane_at(frame: u64, now_ms: u64) -> bool {
     active
 }
 
-/// The title's 3D scene was upscaled in the last [`SCENE_UPSCALED_MS`]: it is playing, not
-/// showing a full-screen movie, whatever Bink handles it holds open. A looping in-world video
-/// (a television, a screen behind the menu) decodes every frame and held frame generation off
-/// for whole sessions (#1579, #1600). `VICTORY_MOVIE_GATE_SCENE=0`: the gate ignores the scene.
+#[cfg(test)]
 fn scene_upscaled_lately() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     if !*ON.get_or_init(|| std::env::var_os("VICTORY_MOVIE_GATE_SCENE").is_none_or(|v| v != "0")) {
@@ -1547,8 +1534,7 @@ fn scene_upscaled_lately() -> bool {
     last.is_some_and(|at| at.elapsed() <= std::time::Duration::from_millis(SCENE_UPSCALED_MS))
 }
 
-/// How recent an upscaling of the scene keeps the movie gate open ([`scene_upscaled_lately`]):
-/// a few frames at the slowest rates the title plays at.
+#[cfg(test)]
 const SCENE_UPSCALED_MS: u64 = 250;
 
 /// A texture frame generation reads at the present, and the state it is in

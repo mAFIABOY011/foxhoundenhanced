@@ -653,6 +653,45 @@ namespace Foxhound
             return dir.Length > 0 && Directory.Exists(dir) ? dir : "";
         }
 
+        public static readonly string VictoryLocalDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "victory");
+
+        static readonly string[] StreamlineRequiredDlls = {
+            "sl.interposer.dll", "sl.dlss.dll", "sl.dlss_g.dll", "nvngx_dlss.dll", "nvngx_dlssg.dll"
+        };
+
+        public static bool HasAllStreamlineDlls(string dir)
+        {
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return false;
+            foreach (string dll in StreamlineRequiredDlls)
+                if (!File.Exists(Path.Combine(dir, dll))) return false;
+            return true;
+        }
+
+        public static bool HasAllFsrDlls(string dir, bool upscaler)
+        {
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return false;
+            if (!File.Exists(Path.Combine(dir, "amd_fidelityfx_loader_dx12.dll"))) return false;
+            if (!File.Exists(Path.Combine(dir, "amd_fidelityfx_framegeneration_dx12.dll"))) return false;
+            if (upscaler && !File.Exists(Path.Combine(dir, "amd_fidelityfx_upscaler_dx12.dll"))) return false;
+            return true;
+        }
+
+        public static string FindScript(string name)
+        {
+            string here = Path.GetDirectoryName(Application.ExecutablePath) ?? "";
+            string[] bases = { here, Path.Combine(here, ".."), Path.Combine(here, "..", ".."), Environment.CurrentDirectory };
+            foreach (string b in bases)
+            {
+                try
+                {
+                    string p = Path.GetFullPath(Path.Combine(b, "scripts", name));
+                    if (File.Exists(p)) return p;
+                }
+                catch (Exception) { }
+            }
+            return "";
+        }
+
         public static bool DlssUsable(Store s, Card card)
         {
             return StreamlineDir(s).Length > 0 && (card.Nvidia || card.Gb == 0);
@@ -1632,6 +1671,10 @@ namespace Foxhound
             quit.Location = new Point(x + 548, y + 3); quit.Width = 52;
             quit.Click += delegate { Close(); };
             // Looks at the card, the monitor, the RAM and the processor, and sets the lists (after asking).
+            Button downloadSdks = Theme.Button("Download SDKs", false);
+            downloadSdks.Location = new Point(x + w - 294, 22); downloadSdks.Size = new Size(110, 30);
+            downloadSdks.Enter += delegate { panel.Hint.Text = "Checks and downloads NVIDIA DLSS/Streamline, AMD FidelityFX FSR, and MFG Unlocker DLLs into %LOCALAPPDATA%\\victory so all features work automatically."; };
+            downloadSdks.Click += delegate { PromptAndDownloadMissing(true, null); };
             Button recommend = Theme.Button("Recommended settings", false);
             recommend.Location = new Point(x + w - 176, 22); recommend.Size = new Size(176, 30);
             recommend.Enter += delegate { panel.Hint.Text = "Checks this PC (graphics card and its memory, monitor resolution and refresh rate, RAM, processor threads, Windows' GPU scheduling) and proposes the settings for the highest frame rate that keeps the picture. Nothing changes before you agree."; };
@@ -1639,7 +1682,12 @@ namespace Foxhound
             {
                 if (Recommended.Ask(this, store, card, false)) { panel.Fill(); status.Text = "The recommended settings are set."; }
             };
-            Controls.AddRange(new Control[] { head, sub, recommend, panel, extraLabel, extraBox, status, play, verifyShaders, keys, shortcut, logs, quit });
+            panel.Changed += delegate(Opt o)
+            {
+                if (o.Key == "dlss" || o.Key == "framegen" || o.Key == "mfg_unlocker" || o.Key == "pc_fsr")
+                    PromptAndDownloadMissing(false, null);
+            };
+            Controls.AddRange(new Control[] { head, sub, downloadSdks, recommend, panel, extraLabel, extraBox, status, play, verifyShaders, keys, shortcut, logs, quit });
             ClientSize = new Size(w + 2 * x, y + 62);
             AcceptButton = play;
             watch.Interval = 40;
@@ -1706,6 +1754,12 @@ namespace Foxhound
                 store.Set("recommended_asked", "1");
                 store.Save();
                 if (Recommended.Ask(this, store, card, true)) { panel.Fill(); status.Text = "The recommended settings are set."; }
+            }
+            if (!playAtOnce)
+            {
+                bool d, f, m;
+                CheckMissingSdks(false, out d, out f, out m);
+                if (d || f || m) status.Text = "Some runtime SDK DLLs are missing for your selected options. Click 'Download SDKs' to fetch them.";
             }
             if (playAtOnce && File.Exists(store.Get("game_exe", ""))) Play();
         }
@@ -1883,7 +1937,114 @@ namespace Foxhound
                 StartPrepare(true);
         }
 
-        void Play() { StartPrepare(false); }
+        void CheckMissingSdks(bool all, out bool needDlss, out bool needFsr, out bool needMfg)
+        {
+            string dlssMode = store.Get("dlss", "balanced");
+            string fg = store.Get("framegen", "0");
+            bool wantsDlss = all || (dlssMode != "off" || fg == "1" || fg == "3" || fg == "4" || fg == "5" || fg == "6") && (card.Nvidia || card.Gb == 0);
+            bool wantsFsr = all || fg == "fsr" || fg == "fsr4" || store.Get("pc_fsr", "off") == "on";
+            bool wantsMfg = all || store.Get("mfg_unlocker", "off") == "on";
+            needDlss = wantsDlss && !Settings.HasAllStreamlineDlls(Settings.StreamlineDir(store));
+            needFsr = wantsFsr && Settings.AutoFidelityFxDir(true).Length == 0;
+            needMfg = wantsMfg && Settings.AutoMfgUnlockerDll().Length == 0;
+        }
+
+        void PromptAndDownloadMissing(bool all, Action afterDone)
+        {
+            if (game != null || loading != null) return;
+            bool needDlss, needFsr, needMfg;
+            CheckMissingSdks(all, out needDlss, out needFsr, out needMfg);
+            if (!needDlss && !needFsr && !needMfg)
+            {
+                if (all) MessageBox.Show(this, "All NVIDIA Streamline/DLSS, AMD FidelityFX FSR, and MFG Unlocker DLLs are already present.", "Download SDKs", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                if (afterDone != null) afterDone();
+                return;
+            }
+            List<string> items = new List<string>();
+            if (needDlss) items.Add("• NVIDIA Streamline + DLSS (~70 MB)");
+            if (needFsr) items.Add("• AMD FidelityFX FSR 3/4 + Upscaler (~85 MB)");
+            if (needMfg) items.Add("• MFG Unlocker v1.7.2 (~5 MB)");
+            string prompt = "The following runtime DLLs are missing:\n" + string.Join("\n", items.ToArray()) +
+                "\n\nDownload them now into %LOCALAPPDATA%\\victory?";
+            MessageBoxButtons btns = afterDone != null ? MessageBoxButtons.YesNoCancel : MessageBoxButtons.YesNo;
+            DialogResult res = MessageBox.Show(this, prompt, "Missing Runtime DLLs", btns, MessageBoxIcon.Question);
+            if (res == DialogResult.Cancel) return;
+            if (res == DialogResult.No) { if (afterDone != null) afterDone(); return; }
+            DownloadSdks(needDlss, needFsr, needMfg, afterDone);
+        }
+
+        void DownloadSdks(bool dlss, bool fsr, bool mfg, Action afterDone)
+        {
+            cancelled = false;
+            loading = new LoadingForm();
+            loading.Skipped += delegate { EndProcess(tool); };
+            loading.Cancelled += delegate { cancelled = true; EndProcess(tool); };
+            loading.Show();
+            Hide();
+            Thread t = new Thread(delegate()
+            {
+                string error = null;
+                try
+                {
+                    if (dlss && !cancelled) error = RunSdkScript("get-nvidia-sdks.ps1", "-To \"" + Path.Combine(Settings.VictoryLocalDir, "nvidia-sdk") + "\"", "NVIDIA Streamline / DLSS");
+                    if (error == null && fsr && !cancelled) error = RunSdkScript("get-amd-fsr.ps1", "-Upscaler -To \"" + Path.Combine(Settings.VictoryLocalDir, "amd-fidelityfx") + "\"", "AMD FidelityFX FSR");
+                    if (error == null && mfg && !cancelled) error = RunSdkScript("get-mfg-unlocker.ps1", "-To \"" + Path.Combine(Settings.VictoryLocalDir, "mfg-unlocker") + "\"", "MFG Unlocker");
+                }
+                catch (Exception ex) { error = ex.Message; }
+                Ui(delegate
+                {
+                    if (loading != null) { loading.Close(); loading = null; }
+                    Show();
+                    if (cancelled) { status.Text = "SDK download cancelled."; return; }
+                    if (error != null) { status.Text = "SDK download failed: " + error; MessageBox.Show(this, error, "Download SDKs", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+                    FindStreamline();
+                    ShowPaths();
+                    panel.Fill();
+                    status.Text = "Runtime SDK DLLs downloaded to %LOCALAPPDATA%\\victory.";
+                    if (afterDone != null) afterDone();
+                });
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        string RunSdkScript(string scriptName, string args, string title)
+        {
+            string script = Settings.FindScript(scriptName);
+            if (script.Length == 0) return "Script not found: scripts\\" + scriptName + ". Keep the scripts folder beside Foxhound.exe.";
+            Stage("Downloading " + title, "Saving to %LOCALAPPDATA%\\victory...", -1, 0);
+            Directory.CreateDirectory(Store.LogDir);
+            string logFile = Path.Combine(Store.LogDir, "download-sdks.log");
+            using (StreamWriter w = new StreamWriter(logFile, true, new UTF8Encoding(false)))
+            using (Process p = new Process())
+            {
+                w.AutoFlush = true;
+                p.StartInfo = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -File \"" + script + "\" " + args);
+                p.StartInfo.UseShellExecute = false;
+                p.StartInfo.CreateNoWindow = true;
+                p.StartInfo.RedirectStandardOutput = true;
+                p.StartInfo.RedirectStandardError = true;
+                object gate = new object();
+                DataReceivedEventHandler on = delegate(object s, DataReceivedEventArgs e)
+                {
+                    if (e.Data == null) return;
+                    lock (gate) { w.WriteLine(e.Data); }
+                    string line = e.Data.Trim();
+                    if (line.Length > 0) Stage("Downloading " + title, line, -1, 0);
+                };
+                p.OutputDataReceived += on;
+                p.ErrorDataReceived += on;
+                p.Start();
+                tool = p;
+                p.BeginOutputReadLine();
+                p.BeginErrorReadLine();
+                p.WaitForExit();
+                tool = null;
+                return p.ExitCode == 0 ? null : title + " script exited with code " + p.ExitCode + " (see download-sdks.log).";
+            }
+        }
+
+        void Play() { PromptAndDownloadMissing(false, delegate { StartPrepare(false); }); }
 
         void StartPrepare(bool verifyOnly)
         {

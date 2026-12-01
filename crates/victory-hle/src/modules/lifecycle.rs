@@ -333,8 +333,8 @@ fn tell_launcher(wparam: WPARAM, lparam: LPARAM) -> bool {
     use std::io::Write;
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let key = match wparam {
-        0x70 if std::env::var_os("VICTORY_IN_GAME_MENU").is_some_and(|v| v == "1") => return false,
         0x70 => "F1",
+        0x71 if std::env::var_os("VICTORY_IN_GAME_MENU").is_some_and(|v| v == "1") => return false,
         0x71 => "F2",
         _ => return false,
     };

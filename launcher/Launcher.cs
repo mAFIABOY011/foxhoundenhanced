@@ -468,10 +468,10 @@ namespace Foxhound
                     new string[] { "off", "on" },
                     new string[] { "Off (use DLSS or title's own)", "On (AMD FidelityFX when DLSS Off)" },
                     "Uses AMD's PC FidelityFX upscaler DLL (amd_fidelityfx_upscaler_dx12.dll) in place of the title's Xbox upscaler when DLSS is Off."),
-                new Opt("ingame_menu", "F1 Menu", false, "launcher",
-                    new string[] { "launcher", "ingame" },
-                    new string[] { "Launcher window (Foxhound default)", "In-game F1 overlay (VIctory-Neo)" },
-                    "Controls whether F1 opens the Foxhound launcher settings window or the in-game D3D12 F1 menu."),
+                new Opt("ingame_menu", "F2 Overlay", false, "on",
+                    new string[] { "on", "off" },
+                    new string[] { "Enabled (F1=Launcher, F2=Overlay)", "Disabled (F1=Launcher only)" },
+                    "F1 always opens the Foxhound launcher settings window. When enabled, F2 toggles the in-game VIctory-Neo D3D12 overlay menu simultaneously."),
                 new Opt("display", "Display", false, "fullscreen",
                     new string[] { "fullscreen", "borderless", "windowed" },
                     new string[] { "Fullscreen (borderless, fills the monitor)", "Borderless window", "Window with a title bar (shows fps)" },
@@ -724,7 +724,7 @@ namespace Foxhound
                 if (!env.ContainsKey("VICTORY_VRAM_BUDGET_MB") && card.Gb > 4) env["VICTORY_VRAM_BUDGET_MB"] = ((int)((card.Gb - 2.5) * 1024)).ToString();
             }
             env["VICTORY_LAUNCHER_KEYS"] = "1";
-            if (s.Get("ingame_menu", "launcher") == "ingame") env["VICTORY_IN_GAME_MENU"] = "1";
+            if (s.Get("ingame_menu", "on") == "on") env["VICTORY_IN_GAME_MENU"] = "1";
             if (!File.Exists(ControlSet.FilePath)) new ControlSet().Save();
             env["VICTORY_CONTROLS_FILE"] = ControlSet.FilePath;
             if (CacheDir(s).Length > 0) env["VICTORY_CACHE_DIR"] = CacheDir(s);
@@ -1613,19 +1613,23 @@ namespace Foxhound
             status.Location = new Point(x, y); status.Size = new Size(w, 34);
             y += 38;
             Button play = Theme.Button("Play", true);
-            play.Location = new Point(x, y); play.Size = new Size(200, 40);
-            Button keys = Theme.Button("Controls", false);
-            keys.Location = new Point(x + 212, y + 3); keys.Width = 104;
-            keys.Click += delegate { using (ControlsForm f = new ControlsForm(false)) f.ShowDialog(this); };
+            play.Location = new Point(x, y); play.Size = new Size(150, 40);
             play.Click += delegate { Play(); };
+            Button verifyShaders = Theme.Button("Verify Shaders", false);
+            verifyShaders.Location = new Point(x + 158, y + 3); verifyShaders.Width = 114;
+            verifyShaders.Enter += delegate { panel.Hint.Text = "Checks whether the shader and pipeline caches are already warmed up for your current settings, and lets you run a shader pre-compile and warmup pass."; };
+            verifyShaders.Click += delegate { VerifyShaders(); };
+            Button keys = Theme.Button("Controls", false);
+            keys.Location = new Point(x + 280, y + 3); keys.Width = 80;
+            keys.Click += delegate { using (ControlsForm f = new ControlsForm(false)) f.ShowDialog(this); };
             Button shortcut = Theme.Button("Desktop shortcut", false);
-            shortcut.Location = new Point(x + 324, y + 3); shortcut.Width = 128;
+            shortcut.Location = new Point(x + 368, y + 3); shortcut.Width = 114;
             shortcut.Click += delegate { status.Text = MakeShortcut() ? "A shortcut to this launcher is on the desktop." : "The shortcut could not be made."; };
             Button logs = Theme.Button("Logs", false);
-            logs.Location = new Point(x + 460, y + 3); logs.Width = 64;
+            logs.Location = new Point(x + 490, y + 3); logs.Width = 50;
             logs.Click += delegate { Directory.CreateDirectory(Store.LogDir); Process.Start("explorer.exe", "\"" + Store.LogDir + "\""); };
             Button quit = Theme.Button("Close", false);
-            quit.Location = new Point(x + 532, y + 3); quit.Width = 68;
+            quit.Location = new Point(x + 548, y + 3); quit.Width = 52;
             quit.Click += delegate { Close(); };
             // Looks at the card, the monitor, the RAM and the processor, and sets the lists (after asking).
             Button recommend = Theme.Button("Recommended settings", false);
@@ -1635,7 +1639,7 @@ namespace Foxhound
             {
                 if (Recommended.Ask(this, store, card, false)) { panel.Fill(); status.Text = "The recommended settings are set."; }
             };
-            Controls.AddRange(new Control[] { head, sub, recommend, panel, extraLabel, extraBox, status, play, keys, shortcut, logs, quit });
+            Controls.AddRange(new Control[] { head, sub, recommend, panel, extraLabel, extraBox, status, play, verifyShaders, keys, shortcut, logs, quit });
             ClientSize = new Size(w + 2 * x, y + 62);
             AcceptButton = play;
             watch.Interval = 40;
@@ -1816,7 +1820,37 @@ namespace Foxhound
 
         // ---- preparing and starting ----
 
-        void Play()
+        static void DirStats(string dir, out int files, out double mb)
+        {
+            files = 0; mb = 0;
+            if (!Directory.Exists(dir)) return;
+            try
+            {
+                long bytes = 0;
+                foreach (string f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories))
+                {
+                    files++;
+                    try { bytes += new FileInfo(f).Length; } catch (IOException) { }
+                }
+                mb = bytes / (1024.0 * 1024.0);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        string ComputeStamp(string exe, Dictionary<string, string> env)
+        {
+            Dictionary<string, string> toolEnv = new Dictionary<string, string>(env, StringComparer.OrdinalIgnoreCase);
+            if (!card.Amd) toolEnv["VICTORY_HOST_WAVE"] = "32";
+            FileInfo layer = new FileInfo(Victory);
+            List<string> parts = new List<string>();
+            foreach (KeyValuePair<string, string> p in toolEnv)
+                if (Array.IndexOf(Settings.NotOfShaders, p.Key.ToUpperInvariant()) < 0) parts.Add(p.Key + "=" + p.Value);
+            parts.Sort(StringComparer.Ordinal);
+            return layer.Length + " " + layer.LastWriteTimeUtc.Ticks + " " + Path.GetDirectoryName(exe) + " " + string.Join(" ", parts.ToArray());
+        }
+
+        void VerifyShaders()
         {
             if (game != null || loading != null) return;
             store.Set("extra", extraBox.Text.Replace("\r", ""));
@@ -1824,8 +1858,46 @@ namespace Foxhound
             if (!File.Exists(Victory)) { status.Text = "victory.exe is not beside this launcher."; return; }
             string exe = store.Get("game_exe", "");
             if (exe.Length == 0 || !File.Exists(exe)) { PickGame(); exe = store.Get("game_exe", ""); if (exe.Length == 0 || !File.Exists(exe)) return; }
-            string memory = MemoryCheck.Warning();
-            if (memory != null && MessageBox.Show(this, memory, "Foxhound", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            string cacheRoot = Settings.CacheDir(store).Length > 0 ? Settings.CacheDir(store) : Settings.DefaultCacheDir;
+            int shaderFiles, pipeFiles;
+            double shaderMb, pipeMb;
+            DirStats(Path.Combine(cacheRoot, "shaders"), out shaderFiles, out shaderMb);
+            DirStats(Path.Combine(cacheRoot, "pipelines"), out pipeFiles, out pipeMb);
+            Dictionary<string, string> env = Settings.Environment_(store, card);
+            env["VICTORY_GAME_DIR"] = Path.GetDirectoryName(exe);
+            string stampFile = Path.Combine(Store.Dir, "prepared.txt");
+            string before = File.Exists(stampFile) ? File.ReadAllText(stampFile) : "";
+            string current = ComputeStamp(exe, env);
+            bool stamped = before == current && shaderFiles > 0;
+            string msg = string.Format(
+                "Cache folder:\n{0}\n\n" +
+                "Shader cache: {1} ({2:N0} files, {3:0.1} MB)\n" +
+                "Pipeline cache: {4} ({5:N0} files, {6:0.1} MB)\n" +
+                "Settings stamp: {7}\n\n" +
+                "Run shader pre-compile and pipeline warmup now?",
+                cacheRoot,
+                shaderFiles > 0 ? "Present" : "Empty", shaderFiles, shaderMb,
+                pipeFiles > 0 ? "Present" : "Empty", pipeFiles, pipeMb,
+                stamped ? "Up-to-date (warmed)" : "Needs pre-compile / update");
+            if (MessageBox.Show(this, msg, "Verify Shaders", MessageBoxButtons.YesNo, stamped ? MessageBoxIcon.Information : MessageBoxIcon.Question) == DialogResult.Yes)
+                StartPrepare(true);
+        }
+
+        void Play() { StartPrepare(false); }
+
+        void StartPrepare(bool verifyOnly)
+        {
+            if (game != null || loading != null) return;
+            store.Set("extra", extraBox.Text.Replace("\r", ""));
+            store.Save();
+            if (!File.Exists(Victory)) { status.Text = "victory.exe is not beside this launcher."; return; }
+            string exe = store.Get("game_exe", "");
+            if (exe.Length == 0 || !File.Exists(exe)) { PickGame(); exe = store.Get("game_exe", ""); if (exe.Length == 0 || !File.Exists(exe)) return; }
+            if (!verifyOnly)
+            {
+                string memory = MemoryCheck.Warning();
+                if (memory != null && MessageBox.Show(this, memory, "Foxhound", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            }
             bool fetchD3d12 = D3d12Check.Missing(here);
             if (fetchD3d12 && MessageBox.Show(this, D3d12Check.Question, "Foxhound", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
             {
@@ -1841,7 +1913,7 @@ namespace Foxhound
             loading.Cancelled += delegate { cancelled = true; EndProcess(tool); EndProcess(game); };
             loading.Show();
             Hide();
-            Thread t = new Thread(delegate() { Prepare(exe, console, env, fetchD3d12); });
+            Thread t = new Thread(delegate() { Prepare(exe, console, env, fetchD3d12, verifyOnly); });
             t.IsBackground = true;
             t.Start();
         }
@@ -1858,7 +1930,7 @@ namespace Foxhound
         }
 
         // (Worker thread.) Shaders, pipelines, then the title.
-        void Prepare(string exe, string console, Dictionary<string, string> env, bool fetchD3d12)
+        void Prepare(string exe, string console, Dictionary<string, string> env, bool fetchD3d12, bool verifyOnly)
         {
             try
             {
@@ -1927,6 +1999,11 @@ namespace Foxhound
                 if (prepareOnly)
                 {
                     Ui(delegate { if (loading != null) { loading.Close(); loading = null; } Application.Exit(); });
+                    return;
+                }
+                if (verifyOnly)
+                {
+                    Ui(delegate { BackToLauncher("Shader pre-compile and pipeline warmup verified (" + (known >= 0 ? known + " pipelines known)." : "complete).")); });
                     return;
                 }
                 Stage("Starting the title", known == 0
